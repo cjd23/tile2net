@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"name":"Chinatown","bounds":"6th St to 12th St, Broadway to Fallon St"},"geometry":{"type":"Polygon","coordinates":[[[-122.272057,37.802948],[-122.262605,37.799255],[-122.265207,37.795098],[-122.274661,37.798795],[-122.272057,37.802948]]]}}]}

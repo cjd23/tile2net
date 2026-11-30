@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tile2net</title>
+<meta name="description" content="Interactive maps of tile2net sidewalk extraction for Oakland study areas, compared with PEDS field and Google Street View audits.">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<style>
+  :root {
+    --bg: #ffffff;
+    --text: #1f2328;
+    --muted: #5f6670;
+    --border: #e3e5e8;
+    --soft: #f3f4f6;
+    --shadow: 0 2px 12px rgba(0,0,0,.12);
+    --c-sidewalk: #0f7b8a;
+    --c-crosswalk: #e07a1f;
+    --c-connection: #7a4fc9;
+    --c-boundary: #c62828;
+    --c-agree: #2e9e6b;
+    --c-lower: #d1495b;
+    --c-higher: #f0a030;
+    --c-split: #8a8f98;
+    --c-none: #c9cdd2;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #map { position: absolute; inset: 0; }
+
+  .panel { position: absolute; top: 12px; left: 12px; width: 320px; max-height: calc(100% - 24px);
+    overflow-y: auto; background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
+    box-shadow: var(--shadow); padding: 14px 16px; z-index: 2; }
+  .panel h1 { font-size: 18px; margin: 0; letter-spacing: -.01em; }
+  .panel .tagline { color: var(--muted); margin: 0 0 12px; font-size: 13px; }
+  .panel h2 { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+    margin: 14px 0 6px; font-weight: 600; }
+
+  .tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px;
+    background: var(--soft); border-radius: 8px; margin-bottom: 8px; }
+  .tabs button { border: 0; background: none; font: inherit; font-weight: 500; padding: 6px 8px;
+    border-radius: 6px; cursor: pointer; color: var(--muted); }
+  .tabs button[aria-selected="true"] { background: var(--bg); color: var(--text);
+    box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .tabs button:disabled { opacity: .45; cursor: default; }
+  .tabs.small button { font-size: 13px; padding: 5px 6px; }
+  .area-sub { color: var(--muted); font-size: 13px; margin: 0 0 10px; }
+
+  .row { display: flex; align-items: center; gap: 8px; padding: 3px 0; cursor: pointer; user-select: none; }
+  .row input { margin: 0; accent-color: #333; }
+  .row .label { flex: 1; }
+  .row .val { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12.5px; }
+  .sw-line { width: 18px; height: 0; border-top: 3px solid; border-radius: 2px; flex: none; }
+  .sw-line.thick { border-top-width: 5px; }
+  .sw-line.dashed { border-top-style: dashed; }
+  .sw-fill { width: 16px; height: 12px; border-radius: 2px; border: 1px solid rgba(0,0,0,.15); }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .stat { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+  .stat b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 12px; }
+  .foot { color: var(--muted); font-size: 12px; margin-top: 12px; }
+  .toggle-panel { display: none; }
+  button.reset { margin-top: 10px; width: 100%; padding: 7px; border: 1px solid var(--border);
+    background: #f6f7f8; border-radius: 6px; font: inherit; cursor: pointer; }
+  button.reset:hover { background: #eceef0; }
+  [hidden] { display: none !important; }
+
+  /* compare view */
+  select { width: 100%; font: inherit; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px;
+    background: var(--bg); color: var(--text); }
+  .score { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .score th { text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; padding: 4px 0;
+    border-bottom: 1px solid var(--border); }
+  .score td { padding: 6px 0; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  .score td.num { text-align: right; white-space: nowrap; }
+  .bar { height: 6px; border-radius: 3px; background: var(--soft); margin-top: 4px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--c-agree); }
+  .note { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+  .legend-count { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+
+  .maplibregl-popup-content { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: 10px 12px; border-radius: 8px; }
+  .pop-type { font-weight: 600; margin-bottom: 2px; }
+  .pop-meta { color: var(--muted); }
+  .pop-q { margin-top: 8px; }
+  .pop-table { border-collapse: collapse; margin-top: 8px; width: 100%; font-variant-numeric: tabular-nums; }
+  .pop-table th { text-align: left; font-weight: 500; font-size: 11.5px; color: var(--muted);
+    border-bottom: 1px solid var(--border); padding: 0 8px 4px 0; }
+  .pop-table td { padding: 5px 8px 5px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .pop-table td:first-child { white-space: nowrap; }
+  .pop-table tr.t2n td { font-weight: 600; }
+  .pop-foot { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+  .pop-status { margin-top: 8px; display: flex; align-items: center; gap: 6px; }
+  .pop-sub { color: var(--muted); font-size: 12px; }
+
+  @media (max-width: 640px) {
+    .panel { top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 55%;
+      border-radius: 12px 12px 0 0; padding: 12px 16px; }
+    .panel.collapsed .body { display: none; }
+    .toggle-panel { display: block; position: absolute; top: 12px; right: 12px; border: 0;
+      background: none; font: inherit; color: var(--muted); cursor: pointer; }
+  }
+</style>
+</head>
+<body>
+<div id="map" aria-label="Map of tile2net sidewalk network"></div>
+
+<aside class="panel" id="panel">
+  <button class="toggle-panel" id="togglePanel" aria-expanded="true">Hide</button>
+  <h1>tile2net</h1>
+  <p class="tagline">Sidewalk network extraction · Oakland, CA</p>
+
+  <div class="tabs" role="tablist" id="tabs"></div>
+  <p class="area-sub" id="areaSub"></p>
+  <div class="tabs small" role="tablist" id="modeTabs">
+    <button role="tab" data-mode="network" aria-selected="true">tile2net network</button>
+    <button role="tab" data-mode="compare" aria-selected="false">Compare audits</button>
+  </div>
+
+  <div class="body">
+    <!-- ============ NETWORK VIEW ============ -->
+    <section id="networkView">
+      <div class="stats" id="stats"></div>
+
+      <h2>Network (lines)</h2>
+      <label class="row"><input type="checkbox" data-layer="net-sidewalk" checked>
+        <span class="sw-line" style="border-color:var(--c-sidewalk)"></span>
+        <span class="label">Sidewalk</span><span class="val" id="v-net-sidewalk"></span></label>
+      <label class="row"><input type="checkbox" data-layer="net-crosswalk" checked>
+        <span class="sw-line" style="border-color:var(--c-crosswalk)"></span>
+        <span class="label">Crosswalk</span><span class="val" id="v-net-crosswalk"></span></label>
+      <label class="row"><input type="checkbox" data-layer="net-sidewalk_connection" checked>
+        <span class="sw-line dashed" style="border-color:var(--c-connection)"></span>
+        <span class="label">Sidewalk connection</span><span class="val" id="v-net-sidewalk_connection"></span></label>
+
+      <h2>Surfaces (polygons)</h2>
+      <label class="row"><input type="checkbox" data-layer="poly-sidewalk" checked>
+        <span class="sw-fill" style="background:#9fd3da"></span>
+        <span class="label">Sidewalk</span><span class="val" id="v-poly-sidewalk"></span></label>
+      <label class="row"><input type="checkbox" data-layer="poly-crosswalk" checked>
+        <span class="sw-fill" style="background:#f6c48f"></span>
+        <span class="label">Crosswalk</span><span class="val" id="v-poly-crosswalk"></span></label>
+      <label class="row"><input type="checkbox" data-layer="poly-road">
+        <span class="sw-fill" style="background:#d5d8dc"></span>
+        <span class="label">Road</span><span class="val" id="v-poly-road"></span></label>
+    </section>
+
+    <!-- ============ COMPARE VIEW ============ -->
+    <section id="compareView" hidden>
+      <h2>Audit question</h2>
+      <select id="question"></select>
+      <p class="note" id="questionNote"></p>
+
+      <h2>Compare tile2net with</h2>
+      <div class="tabs small" role="tablist" id="methodTabs">
+        <button role="tab" data-ref="field" aria-selected="true">Field audit</button>
+        <button role="tab" data-ref="gsv" aria-selected="false">Street View</button>
+      </div>
+      <div id="legend"></div>
+
+      <h2>How often tile2net agrees</h2>
+      <table class="score" id="score"></table>
+      <p class="note" id="scoreNote"></p>
+
+      <label class="row" style="margin-top:10px"><input type="checkbox" id="showNetwork" checked>
+        <span class="sw-line" style="border-color:var(--c-sidewalk);opacity:.5"></span>
+        <span class="label">Show tile2net network underneath</span></label>
+    </section>
+
+    <h2>Context</h2>
+    <label class="row"><input type="checkbox" data-layer="boundary" checked>
+      <span class="sw-line dashed" style="border-color:var(--c-boundary)"></span>
+      <span class="label">Study area boundary</span></label>
+    <label class="row"><input type="checkbox" data-layer="mask" checked>
+      <span class="sw-fill" style="background:rgba(255,255,255,.8)"></span>
+      <span class="label">Fade outside study area</span></label>
+
+    <button class="reset" id="reset">Zoom to study area</button>
+    <p class="foot" id="foot"></p>
+  </div>
+</aside>
+
+<script>
+// ---- study areas: add a new one here and drop its files into data/<id>/ ----
+const AREAS = [
+  { id: 'chinatown', name: 'Chinatown', sub: '6th–12th St, Broadway–Fallon St' },
+  { id: 'rockridge', name: 'Rockridge', sub: 'Alcatraz Ave–Forest St, Colby St–College Ave' },
+];
+
+// ---- audit questions tile2net can answer (PEDS Section B) ----
+const QUESTIONS = [
+  { key: 'present', label: 'Sidewalk present', kind: 'cat', codes: { 1: 'Yes', 0: 'No' },
+    about: 'Is there a sidewalk on this side of the block?',
+    t2nRule: 'tile2net says yes when its sidewalk lines run along at least half of the block.' },
+  { key: 'complete', label: 'Sidewalk complete', kind: 'cat', codes: { 1: 'Complete', 0: 'Incomplete' },
+    about: 'Does the sidewalk run the whole length of the block without gaps?',
+    t2nRule: 'tile2net says complete when its sidewalk lines cover at least 90% of the block.' },
+  { key: 'width', label: 'Sidewalk width', kind: 'cat', codes: { 1: '< 4 ft', 2: '4–8 ft', 3: '> 8 ft' },
+    about: 'How wide the sidewalk is, in the three PEDS width bands.',
+    t2nRule: 'tile2net width = its sidewalk area on this block ÷ block length.' },
+  { key: 'conn', label: 'Connections', kind: 'count',
+    about: 'How many places this sidewalk connects to another sidewalk or crosswalk.',
+    t2nRule: 'tile2net count = its “sidewalk connection” features on this block and its two corners. Within ±1 counts as agreeing.' },
+];
+const REFS = { field: 'field audit', gsv: 'Street View' };
+const STATUS = {
+  agree:  { color: '#2e9e6b', label: r => `Agrees with ${REFS[r]}` },
+  lower:  { color: '#d1495b', label: r => `tile2net lower than ${REFS[r]}` },
+  higher: { color: '#f0a030', label: r => `tile2net higher than ${REFS[r]}` },
+  split:  { color: '#8a8f98', label: r => `${REFS[r][0].toUpperCase() + REFS[r].slice(1)} raters disagree` },
+  none:   { color: '#c9cdd2', label: () => 'No report to compare' },
+};
+const LOWER_HIGHER = {   // friendlier wording for yes/no questions
+  present:  { lower: r => 'tile2net missed a sidewalk', higher: r => `tile2net found one the ${REFS[r]} didn’t` },
+  complete: { lower: r => 'tile2net says incomplete', higher: r => 'tile2net says complete' },
+};
+
+(async function () {
+  const COLORS = { sidewalk: '#0f7b8a', crosswalk: '#e07a1f', sidewalk_connection: '#7a4fc9', road: '#8c939c' };
+  const FILLS  = { sidewalk: '#9fd3da', crosswalk: '#f6c48f', road: '#d5d8dc' };
+  const LABELS = { sidewalk: 'Sidewalk', crosswalk: 'Crosswalk', sidewalk_connection: 'Sidewalk connection', road: 'Road' };
+  const EMPTY = { type: 'FeatureCollection', features: [] };
+
+  const getJSON = (u, optional) => fetch(u).then(r => {
+    if (r.ok) return r.json();
+    if (optional) return null;
+    throw new Error(u + ' ' + r.status);
+  });
+  const cache = {};
+  const loadArea = id => cache[id] ??= Promise.all([
+      getJSON(`data/${id}/network.geojson`), getJSON(`data/${id}/polygons.geojson`),
+      getJSON(`data/${id}/study-area.geojson`), getJSON(`data/${id}/audit-segments.geojson`, true)])
+    .then(([network, polygons, area, audit]) => {
+      const ring = area.features[0].geometry.coordinates[0];
+      return { network, polygons, area, audit, ring,
+        bounds: ring.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(ring[0], ring[0])) };
+    });
+
+  // ---- network summary numbers ----
+  const sum = (fc, key, type) => fc.features.filter(f => f.properties.f_type === type)
+    .reduce((a, f) => ({ n: a.n + 1, v: a.v + (f.properties[key] || 0) }), { n: 0, v: 0 });
+  const fmtKm = m => (m / 1000).toFixed(m < 10000 ? 2 : 1) + ' km';
+  const fmtArea = m2 => m2 >= 10000 ? (m2 / 10000).toFixed(1) + ' ha' : Math.round(m2).toLocaleString() + ' m²';
+  function renderStats({ network, polygons }) {
+    for (const t of ['sidewalk', 'crosswalk', 'sidewalk_connection'])
+      document.getElementById('v-net-' + t).textContent = fmtKm(sum(network, 'length_m', t).v);
+    for (const t of ['sidewalk', 'crosswalk', 'road'])
+      document.getElementById('v-poly-' + t).textContent = fmtArea(sum(polygons, 'area_m2', t).v);
+    const sw = sum(network, 'length_m', 'sidewalk'), cw = sum(network, 'length_m', 'crosswalk');
+    const swA = sum(polygons, 'area_m2', 'sidewalk').v, rdA = sum(polygons, 'area_m2', 'road').v;
+    document.getElementById('stats').innerHTML = [
+      [fmtKm(sw.v), 'sidewalk centerline'],
+      [cw.n.toLocaleString(), 'crosswalk segments'],
+      [network.features.length.toLocaleString(), 'network segments'],
+      [Math.round(100 * swA / (swA + rdA)) + '%', 'sidewalk share of paved area'],
+    ].map(([b, s]) => `<div class="stat"><b>${b}</b><span>${s}</span></div>`).join('');
+  }
+
+  // ---- audit comparison logic ----
+  const vals = (ratings, key) => (ratings || []).map(r => r[key]).filter(v => v !== null && v !== undefined);
+  function methodValue(p, method, q) {          // one value per method for a segment
+    if (method === 'tile2net') { const v = p.tile2net?.[q.key]; return v === null || v === undefined ? null : v; }
+    const v = vals(p[method], q.key);
+    if (!v.length) return null;
+    if (q.kind === 'count') return v.reduce((a, b) => a + b, 0) / v.length;
+    return v.every(x => x === v[0]) ? v[0] : 'split';
+  }
+  function compareStatus(p, ref, q) {          // tile2net vs the chosen reference (field or GSV)
+    const r = methodValue(p, ref, q), t = methodValue(p, 'tile2net', q);
+    if (r === 'split') return 'split';
+    if (r === null || t === null) return 'none';
+    if (q.kind === 'count') return Math.abs(t - r) <= 1 ? 'agree' : (t < r ? 'lower' : 'higher');
+    return t === r ? 'agree' : (t < r ? 'lower' : 'higher');
+  }
+  const fmtVal = (q, v) => v === null || v === undefined ? '—'
+    : q.kind === 'count' ? (Number.isInteger(v) ? v : v.toFixed(1)) : (q.codes[v] ?? v);
+  const pct = (a, n) => n ? Math.round(100 * a / n) + '%' : '—';
+
+  // ---- UI state ----
+  const state = { area: null, mode: 'network', question: 'present', ref: 'field' };
+  const qSel = document.getElementById('question');
+  qSel.innerHTML = QUESTIONS.map(q => `<option value="${q.key}">${q.label}</option>`).join('');
+
+  const tabs = document.getElementById('tabs');
+  tabs.innerHTML = AREAS.map(a => `<button role="tab" data-id="${a.id}" aria-selected="false">${a.name}</button>`).join('');
+  const parseHash = () => {
+    const [a, m] = location.hash.slice(1).split('/');
+    return { area: AREAS.find(x => x.id === a) || AREAS[0], mode: m === 'compare' ? 'compare' : 'network' };
+  };
+  const writeHash = () => history.replaceState(null, '', '#' + state.area + (state.mode === 'compare' ? '/compare' : ''));
+
+  const fitOpts = (duration = 600) => {
+    const mobile = window.innerWidth <= 640;
+    return { padding: mobile ? { top: 30, bottom: window.innerHeight * 0.45, left: 20, right: 20 }
+                             : { top: 40, bottom: 40, left: 360, right: 40 }, bearing: 0, duration };
+  };
+
+  const initial = parseHash();
+  state.mode = initial.mode;
+  const firstData = await loadArea(initial.area.id);
+  AREAS.forEach(a => a !== initial.area && loadArea(a.id).catch(() => {}));
+
+  const STYLE_URL = 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json';
+  const map = new maplibregl.Map({
+    container: 'map',
+    style: STYLE_URL,
+    bounds: firstData.bounds, fitBoundsOptions: fitOpts(0),
+    attributionControl: { compact: true },
+  });
+  // If the basemap style fails to download (e.g. a dropped connection), retry a few times
+  // instead of leaving the map blank.
+  let styleRetries = 0;
+  map.on('error', () => {
+    if (mapReady || map.isStyleLoaded() || styleRetries >= 4) return;
+    styleRetries++;
+    setTimeout(() => { if (!mapReady && !map.isStyleLoaded()) map.setStyle(STYLE_URL); }, 1000 * styleRetries);
+  });
+  window.map = map; // handy for inspecting from the browser console
+  map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'top-right');
+  map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
+  map.addControl(new maplibregl.FullscreenControl(), 'top-right');
+
+  let currentData = null, popup = null, mapReady = false;
+  const maskFor = ring => ({ type: 'Feature', geometry: { type: 'Polygon',
+    coordinates: [[[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]], ring] } });
+
+  // ---------- rendering of the compare view ----------
+  function auditData() {
+    const d = currentData;
+    if (!d?.audit) return EMPTY;
+    const q = QUESTIONS.find(x => x.key === state.question);
+    return { type: 'FeatureCollection', features: d.audit.features.map(f => ({ ...f,
+      properties: { ...f.properties, status: compareStatus(f.properties, state.ref, q), field: undefined, gsv: undefined,
+                    tile2net: undefined, _ref: f.properties.seg_num } })) };
+  }
+  function tile2netScore(feats, ref, q) {     // tile2net vs one reference, one value per segment
+    let n = 0, a = 0, diff = 0;
+    for (const f of feats) {
+      const r = methodValue(f.properties, ref, q), t = methodValue(f.properties, 'tile2net', q);
+      if (r === null || r === 'split' || t === null) continue;
+      n++;
+      if (q.kind === 'count') { diff += t - r; if (Math.abs(t - r) <= 1) a++; }
+      else if (t === r) a++;
+    }
+    return { n, a, diff };
+  }
+  function renderCompare() {
+    const d = currentData, q = QUESTIONS.find(x => x.key === state.question);
+    document.querySelectorAll('#methodTabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.ref === state.ref)));
+    document.getElementById('questionNote').textContent = `${q.about} ${q.t2nRule}`;
+    const feats = d?.audit?.features || [];
+    if (!feats.length) {
+      document.getElementById('legend').innerHTML = '<p class="note">No audit data for this area yet.</p>';
+      document.getElementById('score').innerHTML = ''; document.getElementById('scoreNote').textContent = '';
+      return;
+    }
+    // legend with counts
+    const counts = {};
+    for (const f of feats) { const s = compareStatus(f.properties, state.ref, q); counts[s] = (counts[s] || 0) + 1; }
+    const words = LOWER_HIGHER[q.key] || {};
+    document.getElementById('legend').innerHTML = Object.entries(STATUS).map(([k, s]) => {
+      const label = words[k]?.(state.ref) || (q.kind === 'count' && k === 'agree' ? `Within ±1 of ${REFS[state.ref]}` : s.label(state.ref));
+      return `<div class="row" style="cursor:default"><span class="sw-line thick${k === 'none' ? ' dashed' : ''}" style="border-color:${s.color}"></span>
+        <span class="label">${label}</span><span class="legend-count">${counts[k] || 0}</span></div>`;
+    }).join('');
+
+    // scorecard: tile2net vs field and tile2net vs Street View (the selected one is highlighted)
+    let rows = '';
+    for (const ref of ['field', 'gsv']) {
+      const { n, a, diff } = tile2netScore(feats, ref, q);
+      const on = ref === state.ref;
+      const extra = q.kind === 'count' && n ? `<div class="pop-sub">tile2net counts ${Math.abs(diff / n).toFixed(1)} ${diff >= 0 ? 'more' : 'fewer'} on average</div>` : '';
+      rows += `<tr style="${on ? '' : 'opacity:.6'}"><td>vs ${REFS[ref]}${extra}<div class="bar"><i style="width:${n ? 100 * a / n : 0}%"></i></div></td>
+               <td class="num"><b>${pct(a, n)}</b><div class="pop-sub">${a} of ${n} segments</div></td></tr>`;
+    }
+    document.getElementById('score').innerHTML = `<tr><th>tile2net compared with</th><th style="text-align:right">Agree</th></tr>` + rows;
+    const split = counts.split || 0;
+    document.getElementById('scoreNote').textContent =
+      `The field audit and Street View each had two raters. ` +
+      (q.kind === 'count' ? 'Their counts are averaged; tile2net within ±1 counts as agreeing.' : 'Their shared answer is used.') +
+      (split ? ` ${split} segment${split > 1 ? 's' : ''} where the ${REFS[state.ref]} raters disagreed ${split > 1 ? 'are' : 'is'} left out.` : '');
+
+    if (mapReady) map.getSource('audit').setData(auditData());
+  }
+
+  function applyMode() {
+    const compare = state.mode === 'compare';
+    document.getElementById('networkView').hidden = compare;
+    document.getElementById('compareView').hidden = !compare;
+    document.querySelectorAll('#modeTabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.mode === state.mode)));
+    const hasAudit = !!currentData?.audit;
+    document.querySelector('#modeTabs [data-mode="compare"]').disabled = !hasAudit && !compare;
+    document.getElementById('foot').innerHTML = compare
+      ? 'Each line is one side of one block (a PEDS audit segment). Click a segment to see what each method reported. Field audit and Street View data: PEDS Section B; tile2net values measured from the network on this page.'
+      : 'Click any feature for details. Link straight to a view with <code>#chinatown</code>, <code>#rockridge</code> or add <code>/compare</code>. Data: tile2net. Basemap © OpenStreetMap contributors, © CARTO.';
+    popup?.remove();
+    if (!mapReady) { if (compare) renderCompare(); return; }   // panel works even before the basemap has loaded
+    const showNet = !compare || document.getElementById('showNetwork').checked;
+    for (const id of ['net-sidewalk', 'net-crosswalk', 'net-sidewalk_connection', 'poly-sidewalk', 'poly-crosswalk', 'poly-road']) {
+      const cb = document.querySelector(`input[data-layer="${id}"]`);
+      map.setLayoutProperty(id, 'visibility', showNet && cb.checked ? 'visible' : 'none');
+      const type = map.getLayer(id).type;
+      map.setPaintProperty(id, type === 'line' ? 'line-opacity' : 'fill-opacity',
+        compare ? (type === 'line' ? 0.35 : 0.25) : (type === 'line' ? 1 : ['case', ['boolean', ['feature-state', 'hover'], false], 0.95, 0.7]));
+    }
+    map.setLayoutProperty('audit', 'visibility', compare ? 'visible' : 'none');
+    map.setLayoutProperty('audit-casing', 'visibility', compare ? 'visible' : 'none');
+    if (compare) renderCompare();
+  }
+
+  async function showArea(area, { animate = true } = {}) {
+    if (state.area === area.id) return;
+    state.area = area.id;
+    tabs.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.id === area.id)));
+    document.getElementById('areaSub').textContent = area.sub;
+    writeHash();
+    const d = await loadArea(area.id);
+    if (state.area !== area.id) return;
+    currentData = d;
+    renderStats(d);
+    popup?.remove();
+    if (!d.audit && state.mode === 'compare') { state.mode = 'network'; writeHash(); }
+    if (mapReady) {
+      map.getSource('network').setData(d.network);
+      map.getSource('polygons').setData(d.polygons);
+      map.getSource('area').setData(d.area);
+      map.getSource('mask').setData(maskFor(d.ring));
+      map.getSource('audit').setData(auditData());
+    }
+    applyMode();
+    if (animate) map.fitBounds(d.bounds, fitOpts(900));
+  }
+
+  tabs.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (b) showArea(AREAS.find(a => a.id === b.dataset.id));
+  });
+  document.getElementById('modeTabs').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || b.disabled) return;
+    state.mode = b.dataset.mode; writeHash(); applyMode();
+  });
+  document.getElementById('methodTabs').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || b.disabled) return;
+    state.ref = b.dataset.ref; popup?.remove(); renderCompare();
+  });
+  qSel.addEventListener('change', () => { state.question = qSel.value; popup?.remove(); renderCompare(); });
+  document.getElementById('showNetwork').addEventListener('change', applyMode);
+  window.addEventListener('hashchange', () => {
+    const h = parseHash(); state.mode = h.mode;
+    if (h.area.id !== state.area) showArea(h.area); else applyMode();
+  });
+  showArea(initial.area, { animate: false });
+
+  map.on('load', () => {
+    const d = currentData || firstData;
+    map.resize();
+    map.fitBounds(d.bounds, fitOpts(0));   // refit in case the page size settled after the map was created
+    map.addSource('network', { type: 'geojson', data: d.network, promoteId: 'id' });
+    map.addSource('polygons', { type: 'geojson', data: d.polygons, promoteId: 'id' });
+    map.addSource('area', { type: 'geojson', data: d.area });
+    map.addSource('mask', { type: 'geojson', data: maskFor(d.ring) });
+    map.addSource('audit', { type: 'geojson', data: EMPTY, promoteId: '_ref' });
+
+    // insert data beneath basemap street labels so names stay readable
+    const firstLabel = map.getStyle().layers.find(l => l.type === 'symbol')?.id;
+
+    for (const t of ['road', 'sidewalk', 'crosswalk']) {
+      map.addLayer({ id: 'poly-' + t, type: 'fill', source: 'polygons',
+        filter: ['==', ['get', 'f_type'], t],
+        layout: { visibility: t === 'road' ? 'none' : 'visible' },
+        paint: { 'fill-color': FILLS[t],
+                 'fill-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.95, 0.7],
+                 'fill-outline-color': COLORS[t] } }, firstLabel);
+    }
+    map.addLayer({ id: 'mask', type: 'fill', source: 'mask',
+      paint: { 'fill-color': '#ffffff', 'fill-opacity': 0.6 } }, firstLabel);
+
+    // zoom interpolation must be the outermost expression; hover widens each stop
+    const hov = (normal, hover) => ['case', ['boolean', ['feature-state', 'hover'], false], hover, normal];
+    const widthExpr = (base, hoverBase) => ['interpolate', ['exponential', 1.6], ['zoom'],
+      14, hov(base, hoverBase), 16, hov(base * 1.8, hoverBase * 1.8),
+      18, hov(base * 3.5, hoverBase * 3.5), 20, hov(base * 7, hoverBase * 7)];
+    for (const t of ['sidewalk_connection', 'sidewalk', 'crosswalk']) {
+      map.addLayer({ id: 'net-' + t, type: 'line', source: 'network',
+        filter: ['==', ['get', 'f_type'], t],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': COLORS[t],
+                 'line-width': t === 'sidewalk_connection' ? widthExpr(0.9, 1.6) : widthExpr(1.3, 2.2),
+                 ...(t === 'sidewalk_connection' ? { 'line-dasharray': [2, 1.5] } : {}) } });
+    }
+    map.addLayer({ id: 'boundary', type: 'line', source: 'area',
+      paint: { 'line-color': '#c62828', 'line-width': 2, 'line-dasharray': [3, 2] } });
+
+    // audit segments: white casing + colour by agreement status
+    const statusColor = ['match', ['get', 'status'], ...Object.entries(STATUS).flatMap(([k, s]) => [k, s.color]), '#c9cdd2'];
+    const segW = (b, h) => ['interpolate', ['linear'], ['zoom'], 14, hov(b, h), 16, hov(b * 1.6, h * 1.6), 18, hov(b * 2.6, h * 2.6)];
+    map.addLayer({ id: 'audit-casing', type: 'line', source: 'audit', layout: { 'line-cap': 'round', visibility: 'none' },
+      paint: { 'line-color': '#ffffff', 'line-width': segW(5, 7) } });
+    map.addLayer({ id: 'audit', type: 'line', source: 'audit', layout: { 'line-cap': 'round', visibility: 'none' },
+      paint: { 'line-color': statusColor, 'line-width': segW(3, 5),
+               'line-opacity': ['case', ['==', ['get', 'status'], 'none'], 0.7, 1] } });
+
+    // checkboxes
+    document.querySelectorAll('input[data-layer]').forEach(cb => cb.addEventListener('change', () => {
+      if (['boundary', 'mask'].includes(cb.dataset.layer))
+        map.setLayoutProperty(cb.dataset.layer, 'visibility', cb.checked ? 'visible' : 'none');
+      else applyMode();
+    }));
+    mapReady = true;
+    map.getSource('audit').setData(auditData());
+    applyMode();
+
+    // ---- hover + popups ----
+    const netLayers = ['net-sidewalk', 'net-crosswalk', 'net-sidewalk_connection', 'poly-sidewalk', 'poly-crosswalk', 'poly-road'];
+    const activeLayers = () => state.mode === 'compare' ? ['audit'] : netLayers;
+    let hovered = null;
+    const clearHover = () => { if (hovered) map.setFeatureState(hovered, { hover: false }); hovered = null; };
+    map.on('mousemove', e => {
+      const f = map.queryRenderedFeatures(e.point, { layers: activeLayers() })[0];
+      clearHover();
+      map.getCanvas().style.cursor = f ? 'pointer' : '';
+      if (f) { hovered = { source: f.source, id: f.id }; map.setFeatureState(hovered, { hover: true }); }
+    });
+    map.getCanvas().addEventListener('mouseleave', clearHover);
+
+    map.on('click', e => {
+      const f = map.queryRenderedFeatures(e.point, { layers: activeLayers() })[0];
+      if (!f) return;
+      popup?.remove();
+      popup = new maplibregl.Popup({ closeButton: true, maxWidth: '300px' }).setLngLat(e.lngLat)
+        .setHTML(state.mode === 'compare' ? auditPopup(f.properties._ref) : networkPopup(f)).addTo(map);
+    });
+  });
+
+  function networkPopup(f) {
+    const p = f.properties, isLine = f.source === 'network';
+    const meta = isLine ? `Length: ${Number(p.length_m).toFixed(1)} m` : `Area: ${Number(p.area_m2).toFixed(1)} m²`;
+    return `<div class="pop-type">${LABELS[p.f_type] || p.f_type} ${isLine ? 'segment' : 'surface'}</div>
+            <div class="pop-meta">${meta}<br>Feature ID: ${p.id}</div>`;
+  }
+  function auditPopup(segNum) {
+    const p = currentData.audit.features.find(f => f.properties.seg_num === segNum).properties;
+    const q = QUESTIONS.find(x => x.key === state.question);
+    // one result per method; note how many entries it came from
+    const report = m => {
+      if (m !== 'tile2net' && p[m]?.length && p[m].every(r => r.not_viewable)) return 'Not viewable';
+      const v = methodValue(p, m, q);
+      if (v === null) return '—';
+      const n = m === 'tile2net' ? 1 : vals(p[m], q.key).length;
+      if (v === 'split') return `${[...new Set(vals(p[m], q.key))].map(x => fmtVal(q, x)).join(' / ')} <span class="pop-sub">(${n} entries, disagree)</span>`;
+      const note = n > 1 ? ` <span class="pop-sub">(${q.kind === 'count' ? 'average of ' : ''}${n} entries)</span>` : '';
+      return fmtVal(q, v) + note;
+    };
+    const t = p.tile2net;
+    const measured = q.key === 'present' || q.key === 'complete' ? `tile2net sidewalk lines cover ${Math.round(t.coverage * 100)}% of this block.`
+      : q.key === 'width' ? (t.width_m ? `tile2net measured ${t.width_m.toFixed(1)} m (${(t.width_m * 3.281).toFixed(1)} ft) on average.` : 'tile2net found no sidewalk to measure.')
+      : `tile2net drew ${t.conn} sidewalk-connection feature${t.conn === 1 ? '' : 's'} on this block and its corners.`;
+    const merged = [...(p.field || []), ...(p.gsv || [])].some(r => r.merged);
+    return `<div class="pop-type">${p.street}, ${p.between}</div>
+      <div class="pop-meta">${p.side} side${p.approx ? ' · line position approximate' : ''}${merged ? ' · rated together with the next block' : ''}</div>
+      <div class="pop-q"><b>${q.label}</b><br><span class="pop-sub">${q.about}</span></div>
+      <table class="pop-table">
+        <thead><tr><th>Method</th><th>Reported</th></tr></thead>
+        <tbody>
+          <tr><td>Field audit</td><td>${report('field')}</td></tr>
+          <tr><td>Street View</td><td>${report('gsv')}</td></tr>
+          <tr class="t2n"><td>tile2net</td><td>${report('tile2net')}</td></tr>
+        </tbody>
+      </table>
+      <p class="pop-foot">${measured}</p>`;
+  }
+
+  document.getElementById('reset').addEventListener('click', () => currentData && map.fitBounds(currentData.bounds, fitOpts()));
+  const panel = document.getElementById('panel'), tg = document.getElementById('togglePanel');
+  tg.addEventListener('click', () => {
+    const c = panel.classList.toggle('collapsed');
+    tg.textContent = c ? 'Show' : 'Hide'; tg.setAttribute('aria-expanded', String(!c));
+  });
+})().catch(err => {
+  document.body.insertAdjacentHTML('beforeend',
+    `<p style="position:absolute;top:50%;left:0;right:0;text-align:center;color:#b00">
+      Could not load map data (${err.message}). If you opened this file directly, serve the folder over HTTP instead.</p>`);
+});
+</script>
+</body>
+</html>
