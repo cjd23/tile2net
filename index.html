@@ -293,7 +293,7 @@ const STATUS = {
   // ---- network summary numbers ----
   const sum = (fc, key, type) => fc.features.filter(f => f.properties.f_type === type)
     .reduce((a, f) => ({ n: a.n + 1, v: a.v + (f.properties[key] || 0) }), { n: 0, v: 0 });
-  const fmtKm = m => (m / 1000).toFixed(m < 10000 ? 2 : 1) + ' km';
+  const fmtKm = m => Math.round(m).toLocaleString() + ' m';
   const fmtArea = m2 => Math.round(m2).toLocaleString() + ' m²';
   function renderStats({ network, polygons }) {
     for (const t of ['sidewalk', 'crosswalk', 'sidewalk_connection'])
