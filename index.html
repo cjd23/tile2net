@@ -301,7 +301,7 @@ const STATUS = {
     for (const t of ['sidewalk', 'crosswalk', 'road'])
       document.getElementById('v-poly-' + t).textContent = fmtArea(sum(polygons, 'area_m2', t).v);
     document.getElementById('stats').innerHTML = [
-      [fmtKm(sum(network, 'length_m', 'sidewalk').v), 'sidewalk length (each side counted)'],
+      [fmtKm(sum(network, 'length_m', 'sidewalk').v), 'sidewalk length'],
       [fmtKm(sum(network, 'length_m', 'crosswalk').v), 'crosswalk length'],
       [fmtArea(sum(polygons, 'area_m2', 'sidewalk').v), 'sidewalk surface area'],
       [fmtArea(sum(polygons, 'area_m2', 'crosswalk').v), 'crosswalk surface area'],
