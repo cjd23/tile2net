@@ -61,6 +61,18 @@
   .stat b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
   .stat span { color: var(--muted); font-size: 12px; }
   .foot { color: var(--muted); font-size: 12px; margin-top: 12px; }
+  #about { width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 20px 22px;
+    border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); background: var(--bg);
+    color: var(--text); font-size: 13.5px; line-height: 1.5; }
+  #about::backdrop { background: rgba(0,0,0,.35); }
+  #about h3 { margin: 0 28px 8px 0; font-size: 17px; }
+  #about h4 { margin: 16px 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  #about p, #about ul { margin: 4px 0; }
+  #about ul { padding-left: 18px; }
+  #about li { margin: 3px 0; }
+  #about .cite { color: var(--muted); font-size: 12.5px; }
+  .about-x { position: absolute; top: 10px; right: 12px; border: 0; background: none; font-size: 22px;
+    line-height: 1; cursor: pointer; color: var(--muted); }
   .toggle-panel { display: none; }
   button.reset { margin-top: 10px; width: 100%; padding: 7px; border: 1px solid var(--border);
     background: #f6f7f8; border-radius: 6px; font: inherit; cursor: pointer; }
@@ -189,9 +201,42 @@
       <span class="sw-line dashed" style="border-color:var(--c-boundary)"></span>
       <span class="label">Study area boundary</span></label>
     <button class="reset" id="reset">Zoom to study area</button>
+    <button class="reset" id="aboutOpen">About the Tile2Net model</button>
     <p class="foot" id="foot"></p>
   </div>
 </aside>
+
+<dialog id="about" aria-labelledby="aboutTitle">
+  <button class="about-x" id="aboutClose" aria-label="Close">×</button>
+  <h3 id="aboutTitle">About Tile2Net</h3>
+  <p class="cite">Hosseini, M., Sevtsuk, A., Miranda, F., Cesar, R. M., Jr., &amp; Silva, C. T. (2023). Mapping the
+    walk: A scalable computer vision approach for generating sidewalk network datasets from aerial imagery.
+    <i>Computers, Environment and Urban Systems</i>, 101, 101950.
+    <a href="https://doi.org/10.1016/j.compenvurbsys.2023.101950" target="_blank" rel="noopener">doi:10.1016/j.compenvurbsys.2023.101950</a></p>
+
+  <h4>Method</h4>
+  <p>A semantic segmentation model (hierarchical multi-scale attention on an HRNet-W48 + OCR backbone) assigns each
+    pixel of orthorectified aerial tiles to one of four classes: sidewalk (including footpaths), crosswalk, road, or
+    background. Connected pixel regions become polygons. Sidewalk centerlines are extracted from the polygons with a
+    Voronoi skeleton; crosswalk centerlines join the midpoints of the short edges of the minimum rotated rectangle around
+    each crosswalk polygon and are connected to the nearest sidewalk line. Post-processing closes small gaps and removes isolated lines.</p>
+
+  <h4>Training data</h4>
+  <p>The model was trained on about 20,000 tiles (0.19 m per pixel) from Cambridge, MA, Washington, DC, and parks in
+    New York City. Labels were generated from each city's planimetric GIS data (2018–2019), and 2,500 of the
+    12,000 training tiles were corrected by hand. No West Coast imagery was used; Oakland is outside the training
+    data.</p>
+  <h4>Limitations</h4>
+  <ul>
+    <li>Only features visible from above are detected. Tree canopy and shadow reduce accuracy, and covered or
+      underground walkways are missed.</li>
+    <li>Faded crosswalk markings are detected less reliably than sidewalks.</li>
+    <li>Output reflects conditions on the imagery date, not current conditions.</li>
+    <li>Centerlines can break between adjacent polygons and form redundant segments near street corners.</li>
+    <li>Only four classes are detected; curbs, curb ramps, driveways, stairs, and surface condition are not.</li>
+    <li>Training used three East Coast cities; materials and design conventions elsewhere can lower accuracy.</li>
+  </ul>
+</dialog>
 
 <script>
 // ---- study areas: add a new one here and drop its files into data/<id>/ ----
@@ -249,19 +294,17 @@ const STATUS = {
   const sum = (fc, key, type) => fc.features.filter(f => f.properties.f_type === type)
     .reduce((a, f) => ({ n: a.n + 1, v: a.v + (f.properties[key] || 0) }), { n: 0, v: 0 });
   const fmtKm = m => (m / 1000).toFixed(m < 10000 ? 2 : 1) + ' km';
-  const fmtArea = m2 => m2 >= 10000 ? (m2 / 10000).toFixed(1) + ' ha' : Math.round(m2).toLocaleString() + ' m²';
+  const fmtArea = m2 => Math.round(m2).toLocaleString() + ' m²';
   function renderStats({ network, polygons }) {
     for (const t of ['sidewalk', 'crosswalk', 'sidewalk_connection'])
       document.getElementById('v-net-' + t).textContent = fmtKm(sum(network, 'length_m', t).v);
     for (const t of ['sidewalk', 'crosswalk', 'road'])
       document.getElementById('v-poly-' + t).textContent = fmtArea(sum(polygons, 'area_m2', t).v);
-    const sw = sum(network, 'length_m', 'sidewalk'), cw = sum(network, 'length_m', 'crosswalk');
-    const swA = sum(polygons, 'area_m2', 'sidewalk').v, rdA = sum(polygons, 'area_m2', 'road').v;
     document.getElementById('stats').innerHTML = [
-      [fmtKm(sw.v), 'sidewalk centerline'],
-      [cw.n.toLocaleString(), 'crosswalk segments'],
-      [network.features.length.toLocaleString(), 'network segments'],
-      [Math.round(100 * swA / (swA + rdA)) + '%', 'sidewalk share of paved area'],
+      [fmtKm(sum(network, 'length_m', 'sidewalk').v), 'sidewalk length (each side counted)'],
+      [fmtKm(sum(network, 'length_m', 'crosswalk').v), 'crosswalk length'],
+      [fmtArea(sum(polygons, 'area_m2', 'sidewalk').v), 'sidewalk surface area'],
+      [fmtArea(sum(polygons, 'area_m2', 'crosswalk').v), 'crosswalk surface area'],
     ].map(([b, s]) => `<div class="stat"><b>${b}</b><span>${s}</span></div>`).join('');
   }
 
@@ -617,6 +660,10 @@ const STATUS = {
   }
 
   document.getElementById('reset').addEventListener('click', () => currentData && map.fitBounds(currentData.bounds, fitOpts()));
+  const about = document.getElementById('about');
+  document.getElementById('aboutOpen').addEventListener('click', () => about.showModal());
+  document.getElementById('aboutClose').addEventListener('click', () => about.close());
+  about.addEventListener('click', e => { if (e.target === about) about.close(); });
   const panel = document.getElementById('panel'), tg = document.getElementById('togglePanel');
   tg.addEventListener('click', () => {
     const c = panel.classList.toggle('collapsed');
