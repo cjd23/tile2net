@@ -1,6 +1,6 @@
-# tile2net
+# Tile2Net
 
-Interactive web map of [tile2net](https://github.com/VIDA-NYU/tile2net) sidewalk extraction for study areas
+Interactive web map of [Tile2Net](https://github.com/VIDA-NYU/tile2net) sidewalk extraction for study areas
 in Oakland, CA. Switch areas with the tabs, or link straight to one:
 
 - `…/index.html#chinatown`: Chinatown, 6th–12th St, Broadway–Fallon St
@@ -15,11 +15,11 @@ in Oakland, CA. Switch areas with the tabs, or link straight to one:
 | `data/<area>/polygons.geojson` | Surface polygons: `sidewalk`, `crosswalk`, `road` |
 | `data/<area>/study-area.geojson` | Study-area boundary |
 
-Each feature has `id` (row number in the original tile2net parquet file), `f_type`, and `length_m` (lines) or
+Each feature has `id` (row number in the original Tile2Net parquet file), `f_type`, and `length_m` (lines) or
 `area_m2` (polygons). Data is clipped to the study area plus a 20 m outward buffer so sidewalks on boundary
 streets are kept whole.
 
-**Chinatown data** comes from a fresh tile2net run (project `chinatown_rerun`, bounding box
+**Chinatown data** comes from a fresh Tile2Net run (project `chinatown_rerun`, bounding box
 `37.7940, -122.2775, 37.8045, -122.2590`). An earlier Chinatown run was misaligned by about 20 m
 toward the south-southwest in its western half; the rerun's intersections sit within a few metres of the
 OpenStreetMap street intersections.
@@ -31,28 +31,7 @@ OpenStreetMap street intersections.
 **Rockridge boundary** (street-centerline intersections from OpenStreetMap, lon, lat):
 Alcatraz & Colby -122.256854, 37.850686 · Alcatraz & College -122.252494, 37.851264 ·
 Forest & College -122.251580, 37.842364 · Forest & Colby -122.256147, 37.844664.
-tile2net was run on the bounding box `37.841663, -122.257302, 37.852029, -122.250199`, which contains this area.
-
-## Compare audits view
-
-`#chinatown/compare` and `#rockridge/compare` open the audit comparison. `data/<area>/audit-segments.geojson` holds
-one line per PEDS segment (one side of one block) with every field and Google Street View (GSV) rating
-(PEDS Section B) and the matching tile2net values.
-
-- **Segment lines** are built from OpenStreetMap street centerlines between the two cross streets, offset 10 m
-  toward the audited side. Where a cross street stops short (e.g. 10th St at Broadway), the corner is
-  approximate (`approx: true`). Chinatown segment 96 (Fallon St 11th–12th, W) has no usable length in OSM and is not drawn.
-- **Merged blocks**: Broadway E and Franklin W/E 9th–11th were rated as one block in the field, so that rating
-  applies to both halves (`merged: true`). Rows noted "combine" are not counted twice.
-- **tile2net values**, measured inside a strip 2–28 m from the centerline on the audited side:
-  - present: tile2net sidewalk lines cover ≥ 50% of the block face (10 m trimmed at each corner)
-  - complete: coverage ≥ 90%
-  - width: sidewalk polygon area in the strip ÷ block length, banded like PEDS Q10 (< 4 ft, 4–8 ft, > 8 ft)
-  - connections: number of `sidewalk_connection` features touching the block face or its corners
-- **Agreement**: tile2net is compared with the field audit or with Street View (toggle in the panel). The reference
-  value is its two raters' shared answer; segments where they disagree are left out. For connections the raters'
-  counts are averaged and tile2net within ±1 counts as agreeing. Only questions tile2net can answer are included
-  (sidewalk present, complete, width, connections). No rater names are stored.
+Tile2Net was run on the bounding box `37.841663, -122.257302, 37.852029, -122.250199`, which contains this area.
 
 ## Adding another area
 
